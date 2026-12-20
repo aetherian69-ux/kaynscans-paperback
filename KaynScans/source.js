@@ -15416,7 +15416,7 @@ var _Sources = (() => {
 
   // src/KaynScans/KaynScans.ts
   var KaynScansInfo = {
-    version: "1.0.2",
+    version: "1.0.3",
     name: "Kayn Scans",
     icon: "icon.png",
     author: "Grok",
@@ -15432,7 +15432,7 @@ var _Sources = (() => {
   };
   var KaynScans = class extends import_types2.Source {
     constructor() {
-      super(...arguments);
+      super();
       this.requestManager = import_types2.App.createRequestManager({
         requestsPerSecond: 3,
         requestTimeout: 2e4,
@@ -15450,6 +15450,11 @@ var _Sources = (() => {
           }
         }
       });
+      this.getHomePageSections = this.getHomePageSections.bind(this);
+      this.getSearchResults = this.getSearchResults.bind(this);
+      this.getMangaDetails = this.getMangaDetails.bind(this);
+      this.getChapters = this.getChapters.bind(this);
+      this.getChapterDetails = this.getChapterDetails.bind(this);
     }
     async getMangaDetails(mangaId) {
       const request = import_types2.App.createRequest({
