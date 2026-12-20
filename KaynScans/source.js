@@ -15416,7 +15416,7 @@ var _Sources = (() => {
 
   // src/KaynScans/KaynScans.ts
   var KaynScansInfo = {
-    version: "1.0.3",
+    version: "1.0.4",
     name: "Kayn Scans",
     icon: "icon.png",
     author: "Grok",
@@ -15456,70 +15456,91 @@ var _Sources = (() => {
       this.getChapters = this.getChapters.bind(this);
       this.getChapterDetails = this.getChapterDetails.bind(this);
     }
+    safeLoad(html3) {
+      return load(html3 ?? "");
+    }
     async getMangaDetails(mangaId) {
-      const request = import_types2.App.createRequest({
-        url: `https://kaynscans.com/series/comic/${mangaId}`,
-        method: "GET"
-      });
-      const response = await this.requestManager.schedule(request, 1);
-      const $2 = load(response.data ?? "");
-      const title = $2("h1").first().text().trim() || mangaId;
-      const image = $2("img").first().attr("src") || "";
-      const desc = $2("p").first().text().trim() || "No description available";
-      return import_types2.App.createSourceManga({
-        id: mangaId,
-        mangaInfo: import_types2.App.createMangaInfo({
-          image,
-          titles: [title],
-          artist: "",
-          author: "",
-          desc,
-          status: "Ongoing"
-        })
-      });
+      try {
+        const request = import_types2.App.createRequest({
+          url: `https://kaynscans.com/series/comic/${mangaId}`,
+          method: "GET"
+        });
+        const response = await this.requestManager.schedule(request, 1);
+        const $2 = this.safeLoad(response.data);
+        const title = $2("h1").first().text().trim() || mangaId.replace(/-/g, " ");
+        const image = $2("img").first().attr("src") || "";
+        const desc = $2("p").first().text().trim() || "No description available";
+        return import_types2.App.createSourceManga({
+          id: mangaId,
+          mangaInfo: import_types2.App.createMangaInfo({
+            image,
+            titles: [title],
+            artist: "",
+            author: "",
+            desc,
+            status: "Ongoing"
+          })
+        });
+      } catch {
+        return import_types2.App.createSourceManga({
+          id: mangaId,
+          mangaInfo: import_types2.App.createMangaInfo({
+            image: "",
+            titles: [mangaId],
+            artist: "",
+            author: "",
+            desc: "Failed to load",
+            status: "Ongoing"
+          })
+        });
+      }
     }
     async getChapters(mangaId) {
-      const request = import_types2.App.createRequest({
-        url: `https://kaynscans.com/series/comic/${mangaId}`,
-        method: "GET"
-      });
-      const response = await this.requestManager.schedule(request, 1);
-      const $2 = load(response.data ?? "");
-      const chapters = [];
-      $2("a[href*='/chapter/']").each((_, el) => {
-        const href = $2(el).attr("href") || "";
-        const match = href.match(/\/chapter\/(\d+)/);
-        if (match) {
-          const num = match[1];
-          chapters.push(import_types2.App.createChapter({
-            id: num,
-            name: `Chapter ${num}`,
-            chapNum: parseFloat(num),
-            langCode: "en"
-          }));
-        }
-      });
-      return chapters.reverse();
+      try {
+        const request = import_types2.App.createRequest({
+          url: `https://kaynscans.com/series/comic/${mangaId}`,
+          method: "GET"
+        });
+        const response = await this.requestManager.schedule(request, 1);
+        const $2 = this.safeLoad(response.data);
+        const chapters = [];
+        $2("a[href*='/chapter/']").each((_, el) => {
+          const href = $2(el).attr("href") || "";
+          const match = href.match(/\/chapter\/(\d+)/);
+          if (match) {
+            const num = match[1];
+            chapters.push(import_types2.App.createChapter({
+              id: num,
+              name: `Chapter ${num}`,
+              chapNum: parseFloat(num),
+              langCode: "en"
+            }));
+          }
+        });
+        return chapters.reverse();
+      } catch {
+        return [];
+      }
     }
     async getChapterDetails(mangaId, chapterId) {
-      const request = import_types2.App.createRequest({
-        url: `https://kaynscans.com/series/comic/${mangaId}/chapter/${chapterId}`,
-        method: "GET"
-      });
-      const response = await this.requestManager.schedule(request, 1);
-      const $2 = load(response.data ?? "");
-      const pages = [];
-      $2("img").each((_, el) => {
-        const src = $2(el).attr("src") || $2(el).attr("data-src") || "";
-        if (src && !src.includes("logo") && !src.includes("icon") && src.length > 20) {
-          pages.push(src.startsWith("http") ? src : `https://kaynscans.com${src}`);
-        }
-      });
-      return import_types2.App.createChapterDetails({
-        id: chapterId,
-        mangaId,
-        pages
-      });
+      try {
+        const request = import_types2.App.createRequest({
+          url: `https://kaynscans.com/series/comic/${mangaId}/chapter/${chapterId}`,
+          method: "GET"
+        });
+        const response = await this.requestManager.schedule(request, 1);
+        const $2 = this.safeLoad(response.data);
+        const pages = [];
+        $2("img").each((_, el) => {
+          const src = $2(el).attr("src") || $2(el).attr("data-src") || "";
+          if (src && src.length > 20 && !src.includes("logo") && !src.includes("icon")) {
+            pages.push(src.startsWith("http") ? src : `https://kaynscans.com${src}`);
+          }
+        });
+        return import_types2.App.createChapterDetails({ id: chapterId, mangaId, pages });
+      } catch {
+        return import_types2.App.createChapterDetails({ id: chapterId, mangaId, pages: [] });
+      }
     }
     getMangaShareUrl(mangaId) {
       return `https://kaynscans.com/series/comic/${mangaId}`;
@@ -15537,7 +15558,7 @@ var _Sources = (() => {
           method: "GET"
         });
         const response = await this.requestManager.schedule(request, 1);
-        const $2 = load(response.data ?? "");
+        const $2 = this.safeLoad(response.data);
         const items = [];
         $2("a[href*='/series/comic/']").each((_, el) => {
           const href = $2(el).attr("href") || "";
@@ -15552,37 +15573,41 @@ var _Sources = (() => {
           }));
         });
         section.items = items.slice(0, 25);
-      } catch (e) {
+      } catch {
         section.items = [];
       }
       sectionCallback(section);
     }
     async getSearchResults(query, metadata) {
-      const page = metadata?.page ?? 1;
-      const q = encodeURIComponent(query.title || "");
-      const request = import_types2.App.createRequest({
-        url: `https://kaynscans.com/search?q=${q}&page=${page}`,
-        method: "GET"
-      });
-      const response = await this.requestManager.schedule(request, 1);
-      const $2 = load(response.data ?? "");
-      const results = [];
-      $2("a[href*='/series/comic/']").each((_, el) => {
-        const href = $2(el).attr("href") || "";
-        const slug = href.split("/series/comic/")[1]?.split(/[/?#]/)[0];
-        if (!slug) return;
-        const title = $2(el).text().trim() || slug.replace(/-/g, " ");
-        const img = $2(el).find("img").attr("src") || "";
-        results.push(import_types2.App.createPartialSourceManga({
-          mangaId: slug,
-          image: img,
-          title
-        }));
-      });
-      return import_types2.App.createPagedResults({
-        results,
-        metadata: results.length > 0 ? { page: page + 1 } : void 0
-      });
+      try {
+        const page = metadata?.page ?? 1;
+        const q = encodeURIComponent(query.title || "");
+        const request = import_types2.App.createRequest({
+          url: `https://kaynscans.com/search?q=${q}&page=${page}`,
+          method: "GET"
+        });
+        const response = await this.requestManager.schedule(request, 1);
+        const $2 = this.safeLoad(response.data);
+        const results = [];
+        $2("a[href*='/series/comic/']").each((_, el) => {
+          const href = $2(el).attr("href") || "";
+          const slug = href.split("/series/comic/")[1]?.split(/[/?#]/)[0];
+          if (!slug) return;
+          const title = $2(el).text().trim() || slug.replace(/-/g, " ");
+          const img = $2(el).find("img").attr("src") || "";
+          results.push(import_types2.App.createPartialSourceManga({
+            mangaId: slug,
+            image: img,
+            title
+          }));
+        });
+        return import_types2.App.createPagedResults({
+          results,
+          metadata: results.length > 0 ? { page: page + 1 } : void 0
+        });
+      } catch {
+        return import_types2.App.createPagedResults({ results: [] });
+      }
     }
     async getSearchTags() {
       return [];
