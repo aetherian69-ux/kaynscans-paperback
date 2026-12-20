@@ -730,7 +730,7 @@ var _Sources = (() => {
   var import_types = __toESM(require_lib());
   var BASE_URL = "https://kaynscans.com";
   var KaynScansInfo = {
-    version: "1.0.0",
+    version: "1.1.0",
     name: "Kayn Scans",
     icon: "icon.png",
     author: "Grok",
@@ -748,8 +748,40 @@ var _Sources = (() => {
       super(...arguments);
       this.requestManager = App.createRequestManager({
         requestsPerSecond: 2,
-        requestTimeout: 15e3
+        requestTimeout: 15e3,
+        interceptor: {
+          interceptRequest: async (request) => {
+            request.headers = {
+              ...request.headers ?? {},
+              "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+              "Referer": BASE_URL + "/"
+            };
+            return request;
+          }
+        }
       });
+    }
+    parseTiles($, selector) {
+      const results = [];
+      const seen = /* @__PURE__ */ new Set();
+      $(selector).each((_, el) => {
+        const href = $(el).attr("href") || "";
+        const slugMatch = href.match(/\/series\/comic\/([^/?]+)/);
+        if (!slugMatch) return;
+        const id = slugMatch[1];
+        if (seen.has(id)) return;
+        seen.add(id);
+        let title = $(el).text().replace(/Comic|Manhwa|Novel|Manga|Paid|Free/gi, "").trim();
+        title = title.replace(/\d+(\.\d+)?[KkMm]?.*$/, "").replace(/\s+/g, " ").trim() || id;
+        let image = $(el).find("img").attr("src") || $(el).find("img").attr("data-src") || "";
+        if (image && !image.startsWith("http")) image = BASE_URL + image;
+        results.push(App.createMangaTile({
+          id,
+          image,
+          title: App.createIconText({ text: title })
+        }));
+      });
+      return results;
     }
     async getMangaDetails(mangaId) {
       const url = `${BASE_URL}/series/comic/${mangaId}`;
@@ -757,19 +789,20 @@ var _Sources = (() => {
       const response = await this.requestManager.schedule(request, 1);
       const $ = this.cheerio.load(response.data);
       const title = $("h1").first().text().trim() || mangaId;
-      const description = $("[class*='description'], [class*='synopsis']").first().text().trim() || "";
-      const image = $("img[src*='uploads/series']").first().attr("src") || "";
+      const description = $("[class*='description'], [class*='synopsis'], .summary").first().text().trim() || "";
+      let image = $("img[src*='uploads/series']").first().attr("src") || "";
+      if (image && !image.startsWith("http")) image = BASE_URL + image;
       const bodyText = $("body").text().toLowerCase();
       const status = bodyText.includes("completed") ? "COMPLETED" : "ONGOING";
       const genres = [];
-      $("a[href*='tag'], .tag, [class*='genre']").each((_, el) => {
+      $("a[href*='tag'], .tag, [class*='genre'], [class*='tag']").each((_, el) => {
         const g = $(el).text().trim();
-        if (g && g.length > 1 && g.length < 30) genres.push(g);
+        if (g && g.length > 1 && g.length < 30 && !genres.includes(g)) genres.push(g);
       });
       return App.createSourceManga({
         id: mangaId,
         mangaInfo: App.createMangaInfo({
-          image: image.startsWith("http") ? image : BASE_URL + image,
+          image,
           titles: [title],
           desc: description,
           status,
@@ -817,57 +850,34 @@ var _Sources = (() => {
       });
     }
     async getSearchResults(query, metadata) {
-      const url = `${BASE_URL}/search?q=${encodeURIComponent(query.title ?? "")}`;
+      const searchTerm = (query.title ?? "").trim();
+      const url = searchTerm ? `${BASE_URL}/search?q=${encodeURIComponent(searchTerm)}` : BASE_URL;
       const request = App.createRequest({ url, method: "GET" });
       const response = await this.requestManager.schedule(request, 1);
       const $ = this.cheerio.load(response.data);
-      const results = [];
-      const seen = /* @__PURE__ */ new Set();
-      $("a[href*='/series/comic/']").each((_, el) => {
-        const href = $(el).attr("href") || "";
-        const slugMatch = href.match(/\/series\/comic\/([^/?]+)/);
-        if (!slugMatch) return;
-        const id = slugMatch[1];
-        if (seen.has(id)) return;
-        seen.add(id);
-        let title = $(el).text().replace(/Comic|Manhwa|Novel|Manga/gi, "").trim();
-        title = title.replace(/\d+(\.\d+)?[KkMm]?.*$/, "").trim() || id;
-        const image = $(el).find("img").attr("src") || "";
-        results.push(App.createMangaTile({
-          id,
-          image: image.startsWith("http") ? image : image ? BASE_URL + image : "",
-          title: App.createIconText({ text: title })
-        }));
+      const results = this.parseTiles($, "a[href*='/series/comic/']");
+      return App.createPagedResults({
+        results,
+        metadata: results.length > 0 ? { page: (metadata?.page ?? 1) + 1 } : void 0
       });
-      return App.createPagedResults({ results });
     }
     async getHomePageSections(sectionCallback) {
       const request = App.createRequest({ url: BASE_URL, method: "GET" });
       const response = await this.requestManager.schedule(request, 1);
       const $ = this.cheerio.load(response.data);
-      const latest = [];
-      const seen = /* @__PURE__ */ new Set();
-      $("a[href*='/series/comic/']").each((_, el) => {
-        if (latest.length >= 20) return;
-        const href = $(el).attr("href") || "";
-        const slugMatch = href.match(/\/series\/comic\/([^/?]+)/);
-        if (!slugMatch) return;
-        const id = slugMatch[1];
-        if (seen.has(id)) return;
-        seen.add(id);
-        const title = $(el).text().trim().slice(0, 50) || id;
-        const image = $(el).find("img").attr("src") || "";
-        latest.push(App.createMangaTile({
-          id,
-          image: image.startsWith("http") ? image : image ? BASE_URL + image : "",
-          title: App.createIconText({ text: title })
-        }));
-      });
+      const tiles = this.parseTiles($, "a[href*='/series/comic/']");
       sectionCallback(App.createHomeSection({
         id: "latest",
-        title: "Featured / Latest",
-        items: latest
+        title: "Featured & Latest",
+        items: tiles.slice(0, 20)
       }));
+      if (tiles.length > 20) {
+        sectionCallback(App.createHomeSection({
+          id: "more",
+          title: "More Titles",
+          items: tiles.slice(20, 40)
+        }));
+      }
     }
     getMangaShareUrl(mangaId) {
       return `${BASE_URL}/series/comic/${mangaId}`;
