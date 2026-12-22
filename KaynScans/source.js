@@ -730,7 +730,7 @@ var _Sources = (() => {
   var import_types = __toESM(require_lib());
   var ROOT = "https://kaynscans.com";
   var KaynScansInfo = {
-    version: "1.1.0",
+    version: "1.1.1",
     name: "Kayn Scans",
     icon: "icon.png",
     author: "KaynScans Paperback contributors",
@@ -745,7 +745,30 @@ var _Sources = (() => {
     const pattern = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
     let match;
     while (match = pattern.exec(html)) chunks.push(JSON.parse(match[1]));
-    for (const line of chunks.join("").split("\n")) {
+    const stream = chunks.join("");
+    const texts = /* @__PURE__ */ new Map();
+    const rows = [];
+    let pos = 0;
+    while (pos < stream.length) {
+      const header = /^([0-9a-f]+):T([0-9a-f]+),/i.exec(stream.slice(pos, pos + 48));
+      if (header) {
+        pos += header[0].length;
+        const start = pos;
+        let bytes = parseInt(header[2], 16);
+        while (bytes > 0 && pos < stream.length) {
+          const cp = stream.codePointAt(pos);
+          bytes -= cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+          pos += cp > 65535 ? 2 : 1;
+        }
+        if (bytes !== 0) throw new Error("Incomplete Kayn Scans page. Please retry.");
+        texts.set("$" + header[1], stream.slice(start, pos));
+        continue;
+      }
+      const end = stream.indexOf("\n", pos);
+      rows.push(stream.slice(pos, end < 0 ? stream.length : end));
+      pos = end < 0 ? stream.length : end + 1;
+    }
+    for (const line of rows) {
       if (!line.includes('"' + key + '":')) continue;
       let root;
       try {
@@ -757,7 +780,11 @@ var _Sources = (() => {
       while (stack.length) {
         const node = stack.pop();
         if (!node || typeof node !== "object") continue;
-        if (Object.prototype.hasOwnProperty.call(node, key)) return node;
+        if (Object.prototype.hasOwnProperty.call(node, key)) {
+          if (key === "currentPage" && node.series && texts.has(node.series.description))
+            node.series.description = texts.get(node.series.description);
+          return node;
+        }
         for (const child of Object.values(node)) if (child && typeof child === "object") stack.push(child);
       }
     }
@@ -878,7 +905,7 @@ var _Sources = (() => {
       return App.createSourceManga({ id: mangaId, mangaInfo: App.createMangaInfo({
         titles: Array.from(new Set(titles)),
         image: image(series.coverImage),
-        desc: series.description?.startsWith("$") ? "" : series.description || "",
+        desc: series.description?.startsWith("$") ? "" : (series.description || "").replace(/<br\s*\/?>|<\/p>/gi, "\n").replace(/<[^>]*>/g, "").trim(),
         status: statuses[series.status] || "Unknown",
         tags: genres.length ? [App.createTagSection({ id: "genres", label: "Genres", tags: genres })] : []
       }) });
